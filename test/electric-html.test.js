@@ -8,12 +8,234 @@ const {
   runElectricHtml,
 } = require("./helpers/harness");
 
+function requestStateElements() {
+  return {
+    error: element("p", { "eh-error": "" }),
+    loaded: element("section", { "eh-loaded": "" }),
+    loading: element("p", { "eh-loading": "" }),
+  };
+}
+
+function assertRequestState(elements, visibleState) {
+  for (const [state, element] of Object.entries(elements)) {
+    assert.equal(element.hidden, state !== visibleState, `${state} visibility`);
+  }
+}
+
 test("reports a missing eh-source and does not start polling", async () => {
   const harness = await runElectricHtml({ scriptAttributes: {} });
 
   assert.equal(harness.fetchCalls.length, 0);
   assert.equal(harness.timers.length, 0);
   assert.match(harness.errors[0][0], /eh-source/);
+});
+
+test("shows loading while the initial poll is pending", async () => {
+  const state = requestStateElements();
+  const response = deferred();
+
+  await runElectricHtml({
+    elements: Object.values(state),
+    fetch: () => response.promise,
+  });
+
+  assertRequestState(state, "loading");
+});
+
+test("shows loaded after a successful poll", async () => {
+  const state = requestStateElements();
+
+  await runElectricHtml({
+    elements: Object.values(state),
+    fetch: async () => jsonResponse({}),
+  });
+
+  assertRequestState(state, "loaded");
+});
+
+test("shows error after a failed poll", async () => {
+  const state = requestStateElements();
+
+  await runElectricHtml({
+    elements: Object.values(state),
+    fetch: async () => {
+      throw new Error("offline");
+    },
+  });
+
+  assertRequestState(state, "error");
+});
+
+test("tracks loading and success for an action request", async () => {
+  const state = requestStateElements();
+  const actionResponse = deferred();
+  const button = element("button", { "eh-get": "/refresh" });
+  const harness = await runElectricHtml({
+    elements: [...Object.values(state), button],
+    fetch: (url) =>
+      url.endsWith("/refresh")
+        ? actionResponse.promise
+        : Promise.resolve(jsonResponse({})),
+  });
+
+  assertRequestState(state, "loaded");
+  const clickPromise = button.click();
+  assertRequestState(state, "loading");
+
+  actionResponse.resolve(jsonResponse({}));
+  await clickPromise;
+
+  assertRequestState(state, "loaded");
+  assert.equal(harness.errors.length, 0);
+});
+
+test("shows error after a failed action request", async () => {
+  const state = requestStateElements();
+  const actionResponse = deferred();
+  const failure = new Error("action failed");
+  const button = element("button", { "eh-get": "/fail" });
+  const harness = await runElectricHtml({
+    elements: [...Object.values(state), button],
+    fetch: (url) =>
+      url.endsWith("/fail")
+        ? actionResponse.promise
+        : Promise.resolve(jsonResponse({})),
+  });
+
+  const clickPromise = button.click();
+  assertRequestState(state, "loading");
+
+  actionResponse.reject(failure);
+  await clickPromise;
+
+  assertRequestState(state, "error");
+  assert.equal(harness.errors[0][0], "Action error:");
+  assert.equal(harness.errors[0][1], failure);
+});
+
+test("shows error when an eh-provides response contains invalid JSON", async () => {
+  const state = requestStateElements();
+  const failure = new SyntaxError("invalid action JSON");
+  const button = element("button", {
+    "eh-get": "/refresh",
+    "eh-provides": "",
+  });
+  const harness = await runElectricHtml({
+    elements: [...Object.values(state), button],
+    fetch: async (url) => {
+      if (!url.endsWith("/refresh")) {
+        return jsonResponse({});
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        async json() {
+          throw failure;
+        },
+      };
+    },
+  });
+
+  await button.click();
+
+  assertRequestState(state, "error");
+  assert.equal(harness.errors[0][0], "Action error:");
+  assert.equal(harness.errors[0][1], failure);
+});
+
+test("keeps loading visible for an eh-triggers follow-up poll", async () => {
+  const state = requestStateElements();
+  const triggeredPollResponse = deferred();
+  const button = element("button", {
+    "eh-get": "/refresh",
+    "eh-triggers": "",
+  });
+  let pollCount = 0;
+  const harness = await runElectricHtml({
+    elements: [...Object.values(state), button],
+    fetch: async (url) => {
+      if (url.endsWith("/refresh")) {
+        return jsonResponse({});
+      }
+      pollCount += 1;
+      return pollCount === 1 ? jsonResponse({}) : triggeredPollResponse.promise;
+    },
+  });
+
+  await button.click();
+  assertRequestState(state, "loading");
+
+  triggeredPollResponse.resolve(jsonResponse({}));
+  await harness.flush();
+
+  assertRequestState(state, "loaded");
+});
+
+test("keeps loading visible until overlapping requests settle", async () => {
+  const state = requestStateElements();
+  const pollResponse = deferred();
+  const actionResponse = deferred();
+  const button = element("button", { "eh-get": "/refresh" });
+  const harness = await runElectricHtml({
+    elements: [...Object.values(state), button],
+    fetch: (url) =>
+      url.endsWith("/refresh") ? actionResponse.promise : pollResponse.promise,
+  });
+
+  const clickPromise = button.click();
+  assertRequestState(state, "loading");
+
+  actionResponse.resolve(jsonResponse({}));
+  await clickPromise;
+  assertRequestState(state, "loading");
+
+  pollResponse.resolve(jsonResponse({}));
+  await harness.flush();
+  assertRequestState(state, "loaded");
+});
+
+test("dispatches lifecycle events with immutable request details", async () => {
+  const button = element("button", { "eh-get": "/refresh" });
+  const harness = await runElectricHtml({ elements: [button] });
+
+  await button.click();
+
+  assert.deepEqual(
+    harness.document.events.map((event) => event.type),
+    [
+      "electric-html:request",
+      "electric-html:success",
+      "electric-html:request",
+      "electric-html:success",
+    ],
+  );
+
+  const [pollRequest, pollSuccess, actionRequest, actionSuccess] =
+    harness.document.events;
+  assert.equal(pollRequest.detail.kind, "poll");
+  assert.equal(pollRequest.detail.url, "https://example.test/state");
+  assert.equal(pollSuccess.detail.status, 200);
+  assert.equal(actionRequest.detail.kind, "action");
+  assert.equal(actionRequest.detail.url, "https://example.test/refresh");
+  assert.equal(actionSuccess.detail.status, 200);
+  assert.ok(harness.document.events.every((event) => Object.isFrozen(event.detail)));
+});
+
+test("includes the request error in lifecycle error events", async () => {
+  const failure = new Error("offline");
+  const harness = await runElectricHtml({
+    fetch: async () => {
+      throw failure;
+    },
+  });
+
+  assert.deepEqual(
+    harness.document.events.map((event) => event.type),
+    ["electric-html:request", "electric-html:error"],
+  );
+  assert.equal(harness.document.events[1].detail.kind, "poll");
+  assert.equal(harness.document.events[1].detail.error, failure);
 });
 
 test("polls immediately using the configured source and route", async () => {

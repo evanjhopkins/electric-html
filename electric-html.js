@@ -8,6 +8,8 @@
     return;
   }
   const pollInterval = parseInterval(intervalRaw);
+  let activeRequests = 0;
+  let requestBatchFailed = false;
 
   function parseInterval(value) {
     if (value === null) {
@@ -56,24 +58,77 @@
     return current;
   }
 
-  async function request(route) {
-    const url = `${source}${route}`;
-    const response = await fetch(url);
-    if (!response.ok) {
-      const status = [response.status, response.statusText]
-        .filter(Boolean)
-        .join(" ");
-      const details = status ? ` (${status})` : "";
-      throw new Error(`ElectricHtml: GET ${url} failed${details}`);
+  function setRequestState(state) {
+    for (const name of ["loading", "loaded", "error"]) {
+      for (const el of document.querySelectorAll(`[eh-${name}]`)) {
+        el.hidden = name !== state;
+      }
     }
-    return response;
+  }
+
+  function dispatchRequestEvent(name, detail) {
+    document.dispatchEvent(
+      new CustomEvent(`electric-html:${name}`, {
+        detail: Object.freeze(detail),
+      }),
+    );
+  }
+
+  function beginRequest(kind, url) {
+    if (activeRequests === 0) {
+      requestBatchFailed = false;
+      setRequestState("loading");
+    }
+    activeRequests += 1;
+    dispatchRequestEvent("request", { kind, url });
+  }
+
+  function finishRequest(kind, url, result) {
+    if (result.error) {
+      requestBatchFailed = true;
+    }
+    activeRequests -= 1;
+
+    if (activeRequests === 0) {
+      setRequestState(requestBatchFailed ? "error" : "loaded");
+    }
+
+    dispatchRequestEvent(result.error ? "error" : "success", {
+      kind,
+      url,
+      ...result,
+    });
+  }
+
+  async function request(kind, route, handleResponse) {
+    const url = `${source}${route}`;
+    beginRequest(kind, url);
+
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        const status = [response.status, response.statusText]
+          .filter(Boolean)
+          .join(" ");
+        const details = status ? ` (${status})` : "";
+        throw new Error(`ElectricHtml: GET ${url} failed${details}`);
+      }
+
+      const result = handleResponse ? await handleResponse(response) : response;
+      finishRequest(kind, url, { status: response.status });
+      return result;
+    } catch (error) {
+      finishRequest(kind, url, { error });
+      throw error;
+    }
   }
 
   async function pollData() {
     try {
-      const response = await request(dataRoute);
-      const data = await response.json();
-      updateValues(data);
+      await request("poll", dataRoute, async (response) => {
+        const data = await response.json();
+        updateValues(data);
+      });
     } catch (error) {
       console.error("Polling error:", error);
     }
@@ -154,14 +209,15 @@
       const provides = clickEl.hasAttribute("eh-provides");
       clickEl.addEventListener("click", async () => {
         try {
-          const res = await request(route);
-          if (triggers) {
-            pollData();
-          }
-          if (provides) {
-            const data = await res.json();
-            updateValues(data);
-          }
+          await request("action", route, async (response) => {
+            if (triggers) {
+              pollData();
+            }
+            if (provides) {
+              const data = await response.json();
+              updateValues(data);
+            }
+          });
         } catch (error) {
           console.error("Action error:", error);
         }

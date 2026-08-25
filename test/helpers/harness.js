@@ -51,6 +51,18 @@ class TestElement {
     return this.children[0] ?? null;
   }
 
+  get hidden() {
+    return this.hasAttribute("hidden");
+  }
+
+  set hidden(value) {
+    if (value) {
+      this.attributes.set("hidden", "");
+    } else {
+      this.attributes.delete("hidden");
+    }
+  }
+
   get textContent() {
     if (this.children.length > 0) {
       return this.children.map((child) => child.textContent).join("");
@@ -120,6 +132,22 @@ class TestElement {
 class TestDocument {
   constructor(elements = []) {
     this.elements = elements;
+    this.events = [];
+    this.listeners = new Map();
+  }
+
+  addEventListener(type, listener) {
+    const listeners = this.listeners.get(type) ?? [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  dispatchEvent(event) {
+    this.events.push(event);
+    for (const listener of this.listeners.get(event.type) ?? []) {
+      listener(event);
+    }
+    return true;
   }
 
   querySelector(selector) {
@@ -130,6 +158,13 @@ class TestDocument {
     return descendantsOf(this.elements).filter((element) =>
       matchesSelector(element, selector),
     );
+  }
+}
+
+class TestCustomEvent {
+  constructor(type, options = {}) {
+    this.type = type;
+    this.detail = options.detail;
   }
 }
 
@@ -180,6 +215,7 @@ async function runElectricHtml(options = {}) {
   const timers = [];
 
   const context = {
+    CustomEvent: TestCustomEvent,
     console: {
       error(...args) {
         errors.push(args);

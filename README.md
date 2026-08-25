@@ -24,6 +24,7 @@ ElectricHTML is built for simple dashboards, status panels, control surfaces, an
 - Built-in text formatting helpers
 - Simple action requests with `eh-get`
 - Template-based array rendering
+- Declarative loading and error states
 
 ## Quick Start
 
@@ -132,6 +133,38 @@ Elements can issue GET requests directly.
 </button>
 ```
 
+## Request States
+
+Add state markers anywhere on the page to show request progress and outcomes:
+
+```html
+<p eh-loading>Refreshing...</p>
+<p eh-error>Could not load data.</p>
+
+<section eh-loaded>
+  <h2 eh-data="name"></h2>
+  <p eh-data="status"></p>
+</section>
+```
+
+ElectricHTML shows `eh-loading` during the initial request and whenever a poll or action is in progress. It shows `eh-loaded` after success and `eh-error` after failure. Inactive state elements receive the native `hidden` attribute.
+
+When requests overlap, loading remains visible until all of them settle. If any request in that group fails, the final state is error.
+
+ElectricHTML also dispatches lifecycle events on `document`:
+
+- `electric-html:request` with `kind` and `url`
+- `electric-html:success` with `kind`, `url`, and HTTP `status`
+- `electric-html:error` with `kind`, `url`, and `error`
+
+The `kind` is either `poll` or `action`. Event details are available through `event.detail`.
+
+```js
+document.addEventListener("electric-html:error", (event) => {
+  console.error(event.detail.kind, event.detail.url, event.detail.error);
+});
+```
+
 ## Rendering Arrays
 
 If an `eh-data` binding resolves to an array, ElectricHTML treats the container's first child as a template and repeats it for each item.
@@ -170,6 +203,9 @@ If an `eh-data` binding resolves to an array, ElectricHTML treats the container'
 | `eh-get` | Route to request on click |
 | `eh-triggers` | Re-fetch state after an action |
 | `eh-provides` | Use action response JSON to update bindings |
+| `eh-loading` | Show while one or more requests are active |
+| `eh-loaded` | Show after requests complete successfully |
+| `eh-error` | Show after a request failure |
 | `eh-li` | Bind a property inside a repeated array row |
 | `eh-prefix` | Add text before a rendered value |
 | `eh-postfix` | Add text after a rendered value |
