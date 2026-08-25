@@ -134,7 +134,35 @@
     }
   }
 
-  function insertValueOnEl(el, value) {
+  const booleanAttributes = new Set([
+    "allowfullscreen",
+    "async",
+    "autofocus",
+    "autoplay",
+    "checked",
+    "controls",
+    "default",
+    "defer",
+    "disabled",
+    "formnovalidate",
+    "hidden",
+    "inert",
+    "ismap",
+    "itemscope",
+    "loop",
+    "multiple",
+    "muted",
+    "nomodule",
+    "novalidate",
+    "open",
+    "playsinline",
+    "readonly",
+    "required",
+    "reversed",
+    "selected",
+  ]);
+
+  function formatValue(el, value) {
     const multStr = el.getAttribute("eh-mult");
     if (multStr !== null) {
       const mult = parseFloat(multStr);
@@ -157,7 +185,55 @@
       value = `${value}${postfix}`;
     }
 
-    el.textContent = value;
+    return value;
+  }
+
+  function getBoundAttribute(el) {
+    const rawName = el.getAttribute("eh-attr");
+    if (rawName === null) {
+      return null;
+    }
+
+    const name = rawName.trim();
+    if (!name || !/^[^\s"'/>=]+$/.test(name)) {
+      console.error(`ElectricHtml: invalid 'eh-attr' value "${rawName}"`);
+      return undefined;
+    }
+    if (name.toLowerCase().startsWith("on")) {
+      console.error(`ElectricHtml: unsafe 'eh-attr' value "${rawName}"`);
+      return undefined;
+    }
+
+    return name;
+  }
+
+  function insertValueOnEl(el, value) {
+    const attributeName = getBoundAttribute(el);
+    if (attributeName === undefined) {
+      return;
+    }
+
+    if (attributeName === null) {
+      el.textContent = formatValue(el, value);
+      return;
+    }
+
+    const normalizedName = attributeName.toLowerCase();
+    if (booleanAttributes.has(normalizedName) && typeof value === "boolean") {
+      if (value) {
+        el.setAttribute(attributeName, "");
+      } else {
+        el.removeAttribute(attributeName);
+      }
+      return;
+    }
+
+    if (value === null) {
+      el.removeAttribute(attributeName);
+      return;
+    }
+
+    el.setAttribute(attributeName, formatValue(el, value));
   }
 
   function attemptResolveList(maybeListEl, value) {

@@ -470,6 +470,151 @@ test("rounds numeric strings to the requested precision", async () => {
   assert.equal(value.textContent, "21.38");
 });
 
+test("binds string and numeric values to HTML attributes", async () => {
+  const image = element("img", {
+    "eh-data": "user.avatar",
+    "eh-attr": "src",
+  });
+  const progress = element("progress", {
+    "eh-data": "cpu.load",
+    "eh-attr": "value",
+    max: "100",
+  });
+
+  await runElectricHtml({
+    elements: [image, progress],
+    fetch: async () =>
+      jsonResponse({
+        cpu: { load: 42 },
+        user: { avatar: "/avatars/electric.png" },
+      }),
+  });
+
+  assert.equal(image.getAttribute("src"), "/avatars/electric.png");
+  assert.equal(progress.getAttribute("value"), "42");
+  assert.equal(progress.getAttribute("max"), "100");
+  assert.equal(image.textContent, "");
+});
+
+test("formats values before binding them to attributes", async () => {
+  const meter = element("div", {
+    "eh-data": "completion",
+    "eh-attr": "data-completion",
+    "eh-mult": "100",
+    "eh-round": "0",
+    "eh-prefix": "~",
+    "eh-postfix": "%",
+  });
+
+  await runElectricHtml({
+    elements: [meter],
+    fetch: async () => jsonResponse({ completion: 0.456 }),
+  });
+
+  assert.equal(meter.getAttribute("data-completion"), "~46%");
+});
+
+test("adds and removes boolean attributes across polls", async () => {
+  const button = element("button", {
+    "eh-data": "busy",
+    "eh-attr": "disabled",
+  });
+  const values = [true, false, null];
+  let requestCount = 0;
+  const harness = await runElectricHtml({
+    elements: [button],
+    fetch: async () => {
+      const busy = values[requestCount];
+      requestCount += 1;
+      return jsonResponse({ busy });
+    },
+  });
+
+  assert.equal(button.getAttribute("disabled"), "");
+
+  await harness.runNextTimer();
+  assert.equal(button.hasAttribute("disabled"), false);
+
+  button.setAttribute("disabled", "");
+  await harness.runNextTimer();
+  assert.equal(button.hasAttribute("disabled"), false);
+});
+
+test("leaves an existing attribute unchanged when data is missing", async () => {
+  const image = element("img", {
+    "eh-data": "user.avatar",
+    "eh-attr": "src",
+    src: "/avatars/fallback.png",
+  });
+
+  await runElectricHtml({
+    elements: [image],
+    fetch: async () => jsonResponse({ user: {} }),
+  });
+
+  assert.equal(image.getAttribute("src"), "/avatars/fallback.png");
+});
+
+test("rejects unsafe event-handler attribute bindings", async () => {
+  const target = element("button", {
+    "eh-data": "handler",
+    "eh-attr": "onclick",
+  });
+  target.textContent = "Safe";
+
+  const harness = await runElectricHtml({
+    elements: [target],
+    fetch: async () => jsonResponse({ handler: "alert('unsafe')" }),
+  });
+
+  assert.equal(target.hasAttribute("onclick"), false);
+  assert.equal(target.textContent, "Safe");
+  assert.match(harness.errors[0][0], /unsafe 'eh-attr'.*onclick/);
+});
+
+test("rejects empty and invalid attribute names", async () => {
+  const emptyName = element("span", {
+    "eh-data": "value",
+    "eh-attr": "",
+  });
+  const invalidName = element("span", {
+    "eh-data": "value",
+    "eh-attr": "bad name",
+  });
+
+  const harness = await runElectricHtml({
+    elements: [emptyName, invalidName],
+    fetch: async () => jsonResponse({ value: "ignored" }),
+  });
+
+  assert.equal(emptyName.textContent, "");
+  assert.equal(invalidName.hasAttribute("bad name"), false);
+  assert.equal(harness.errors.length, 2);
+  assert.ok(
+    harness.errors.every(([message]) =>
+      message.includes("invalid 'eh-attr' value"),
+    ),
+  );
+});
+
+test("binds attributes inside repeated list rows", async () => {
+  const template = element("div", {}, [
+    element("img", { "eh-li": "avatar", "eh-attr": "src" }),
+  ]);
+  const list = element("div", { "eh-data": "users" }, [template]);
+
+  await runElectricHtml({
+    elements: [list],
+    fetch: async () =>
+      jsonResponse({
+        users: [{ avatar: "/alice.png" }, { avatar: "/bob.png" }],
+      }),
+  });
+
+  assert.equal(list.children[1].children[0].getAttribute("src"), "/alice.png");
+  assert.equal(list.children[2].children[0].getAttribute("src"), "/bob.png");
+});
+
 test("renders one list row per array item and preserves a hidden template", async () => {
   const template = element("div", {}, [
     element("span", { "eh-li": "timestamp" }),

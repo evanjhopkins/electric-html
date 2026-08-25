@@ -22,6 +22,7 @@ ElectricHTML is built for simple dashboards, status panels, control surfaces, an
 - JSON polling out of the box
 - Supports nested object paths
 - Built-in text formatting helpers
+- Native HTML attribute binding
 - Simple action requests with `eh-get`
 - Template-based array rendering
 - Declarative loading and error states
@@ -92,9 +93,35 @@ That means you can ship interactive pages with mostly HTML and a small amount of
 </section>
 ```
 
+## Binding HTML Attributes
+
+Use `eh-attr` with `eh-data` to write a value to one native HTML attribute instead of the element's text:
+
+```html
+<img eh-data="user.avatar" eh-attr="src" alt="User avatar">
+<progress eh-data="cpu.load" eh-attr="value" max="100"></progress>
+<button eh-data="busy" eh-attr="disabled">Deploy</button>
+```
+
+Formatting attributes still apply before ordinary attributes are written:
+
+```html
+<div
+  eh-data="completion"
+  eh-attr="data-completion"
+  eh-mult="100"
+  eh-round="0"
+  eh-postfix="%"
+></div>
+```
+
+Standard HTML boolean attributes such as `disabled`, `checked`, and `required` are added when the data value is `true` and removed when it is `false` or `null`. A null value also removes an ordinary bound attribute. Missing data leaves the existing attribute unchanged.
+
+ElectricHTML rejects event-handler targets such as `onclick`. Other attribute values are passed to the browser, so applications should validate untrusted URLs and similar data at the API boundary.
+
 ## Formatting Values
 
-Use built-in formatting attributes to shape the text before it is inserted.
+Use built-in formatting attributes to shape a value before it is inserted as text or an attribute.
 
 ### Supported attributes
 
@@ -200,6 +227,7 @@ If an `eh-data` binding resolves to an array, ElectricHTML treats the container'
 | `eh-data-route` | Route used for polling JSON state |
 | `eh-interval` | Intended polling interval configuration on the script tag |
 | `eh-data` | JSON path to bind into an element |
+| `eh-attr` | Write a bound value to one HTML attribute instead of text |
 | `eh-get` | Route to request on click |
 | `eh-triggers` | Re-fetch state after an action |
 | `eh-provides` | Use action response JSON to update bindings |
