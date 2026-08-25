@@ -23,6 +23,7 @@ ElectricHTML is built for simple dashboards, status panels, control surfaces, an
 - Supports nested object paths
 - Built-in text formatting helpers
 - Native HTML attribute binding
+- Conditional visibility bindings
 - Simple action requests with `eh-get`
 - Template-based array rendering
 - Declarative loading and error states
@@ -118,6 +119,33 @@ Formatting attributes still apply before ordinary attributes are written:
 Standard HTML boolean attributes such as `disabled`, `checked`, and `required` are added when the data value is `true` and removed when it is `false` or `null`. A null value also removes an ordinary bound attribute. Missing data leaves the existing attribute unchanged.
 
 ElectricHTML rejects event-handler targets such as `onclick`. Other attribute values are passed to the browser, so applications should validate untrusted URLs and similar data at the API boundary.
+
+## Conditional Visibility
+
+Use `eh-show` and `eh-hide` to control an element with a JSON path:
+
+```html
+<div eh-show="system.online">Online</div>
+<div eh-hide="system.online">Offline</div>
+```
+
+`eh-show` makes the element visible when the resolved value is truthy. `eh-hide` hides it when the value is truthy. Missing paths are treated as falsy, and nested paths work the same way as `eh-data`.
+
+ElectricHTML uses standard JavaScript truthiness: `false`, `0`, an empty string, `null`, and missing values are falsy. Non-empty strings, including `"false"`, are truthy. Visibility is applied with the native `hidden` attribute.
+
+Inside a repeated list, use row-relative conditions:
+
+```html
+<div eh-data="users">
+  <article>
+    <strong eh-li="name"></strong>
+    <span eh-li-show="status.active">Active</span>
+    <span eh-li-hide="status.active">Inactive</span>
+  </article>
+</div>
+```
+
+An element cannot use both show and hide attributes. ElectricHTML logs a configuration error and hides conflicting elements.
 
 ## Formatting Values
 
@@ -228,6 +256,8 @@ If an `eh-data` binding resolves to an array, ElectricHTML treats the container'
 | `eh-interval` | Intended polling interval configuration on the script tag |
 | `eh-data` | JSON path to bind into an element |
 | `eh-attr` | Write a bound value to one HTML attribute instead of text |
+| `eh-show` | Show an element when a JSON path is truthy |
+| `eh-hide` | Hide an element when a JSON path is truthy |
 | `eh-get` | Route to request on click |
 | `eh-triggers` | Re-fetch state after an action |
 | `eh-provides` | Use action response JSON to update bindings |
@@ -235,6 +265,8 @@ If an `eh-data` binding resolves to an array, ElectricHTML treats the container'
 | `eh-loaded` | Show after requests complete successfully |
 | `eh-error` | Show after a request failure |
 | `eh-li` | Bind a property inside a repeated array row |
+| `eh-li-show` | Show a repeated-row element when a row path is truthy |
+| `eh-li-hide` | Hide a repeated-row element when a row path is truthy |
 | `eh-prefix` | Add text before a rendered value |
 | `eh-postfix` | Add text after a rendered value |
 | `eh-round` | Render numbers with fixed decimals |

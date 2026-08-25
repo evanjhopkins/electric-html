@@ -615,6 +615,138 @@ test("binds attributes inside repeated list rows", async () => {
   assert.equal(list.children[2].children[0].getAttribute("src"), "/bob.png");
 });
 
+test("shows and hides elements using data truthiness", async () => {
+  const showTruthy = element("div", { "eh-show": "truthy" });
+  const showFalsy = element("div", { "eh-show": "falsy" });
+  const hideTruthy = element("div", { "eh-hide": "truthy" });
+  const hideFalsy = element("div", { "eh-hide": "falsy" });
+
+  await runElectricHtml({
+    elements: [showTruthy, showFalsy, hideTruthy, hideFalsy],
+    fetch: async () => jsonResponse({ falsy: 0, truthy: "ready" }),
+  });
+
+  assert.equal(showTruthy.hidden, false);
+  assert.equal(showFalsy.hidden, true);
+  assert.equal(hideTruthy.hidden, true);
+  assert.equal(hideFalsy.hidden, false);
+});
+
+test("resolves nested visibility paths and treats missing values as falsy", async () => {
+  const nested = element("div", { "eh-show": "system.status.online" });
+  const missingShow = element("div", { "eh-show": "system.missing" });
+  const missingHide = element("div", { "eh-hide": "system.missing" });
+
+  await runElectricHtml({
+    elements: [nested, missingShow, missingHide],
+    fetch: async () =>
+      jsonResponse({ system: { status: { online: true } } }),
+  });
+
+  assert.equal(nested.hidden, false);
+  assert.equal(missingShow.hidden, true);
+  assert.equal(missingHide.hidden, false);
+});
+
+test("updates conditional visibility on every poll", async () => {
+  const online = element("div", { "eh-show": "online" });
+  const offline = element("div", { "eh-hide": "online" });
+  let requestCount = 0;
+  const harness = await runElectricHtml({
+    elements: [online, offline],
+    fetch: async () => {
+      requestCount += 1;
+      return jsonResponse({ online: requestCount > 1 });
+    },
+  });
+
+  assert.equal(online.hidden, true);
+  assert.equal(offline.hidden, false);
+
+  await harness.runNextTimer();
+
+  assert.equal(online.hidden, false);
+  assert.equal(offline.hidden, true);
+});
+
+test("updates conditional visibility from an eh-provides response", async () => {
+  const online = element("div", { "eh-show": "online" });
+  const button = element("button", {
+    "eh-get": "/connect",
+    "eh-provides": "",
+  });
+  await runElectricHtml({
+    elements: [online, button],
+    fetch: async (url) =>
+      url.endsWith("/connect")
+        ? jsonResponse({ online: true })
+        : jsonResponse({ online: false }),
+  });
+
+  assert.equal(online.hidden, true);
+  await button.click();
+  assert.equal(online.hidden, false);
+});
+
+test("hides and reports elements with conflicting visibility attributes", async () => {
+  const conflict = element("div", {
+    "eh-show": "online",
+    "eh-hide": "online",
+  });
+  const harness = await runElectricHtml({
+    elements: [conflict],
+    fetch: async () => jsonResponse({ online: true }),
+  });
+
+  assert.equal(conflict.hidden, true);
+  assert.match(harness.errors[0][0], /'eh-show'.*'eh-hide'.*cannot be used together/);
+});
+
+test("applies conditional visibility inside repeated list rows", async () => {
+  const template = element("div", {}, [
+    element("span", { "eh-li-show": "status.active" }),
+    element("span", { "eh-li-hide": "status.active" }),
+  ]);
+  const list = element("div", { "eh-data": "users" }, [template]);
+
+  await runElectricHtml({
+    elements: [list],
+    fetch: async () =>
+      jsonResponse({
+        users: [
+          { status: { active: true } },
+          { status: { active: false } },
+        ],
+      }),
+  });
+
+  assert.equal(list.children[1].children[0].hidden, false);
+  assert.equal(list.children[1].children[1].hidden, true);
+  assert.equal(list.children[2].children[0].hidden, true);
+  assert.equal(list.children[2].children[1].hidden, false);
+});
+
+test("supports a row-level condition on the repeated row itself", async () => {
+  const template = element("div", { "eh-li-show": "visible" }, [
+    element("span", { "eh-li": "name" }),
+  ]);
+  const list = element("div", { "eh-data": "items" }, [template]);
+
+  await runElectricHtml({
+    elements: [list],
+    fetch: async () =>
+      jsonResponse({
+        items: [
+          { name: "Visible", visible: true },
+          { name: "Hidden", visible: false },
+        ],
+      }),
+  });
+
+  assert.equal(list.children[1].hidden, false);
+  assert.equal(list.children[2].hidden, true);
+});
+
 test("renders one list row per array item and preserves a hidden template", async () => {
   const template = element("div", {}, [
     element("span", { "eh-li": "timestamp" }),

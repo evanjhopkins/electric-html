@@ -236,6 +236,46 @@
     el.setAttribute(attributeName, formatValue(el, value));
   }
 
+  function updateVisibility(el, data, showAttribute, hideAttribute) {
+    const showPath = el.getAttribute(showAttribute);
+    const hidePath = el.getAttribute(hideAttribute);
+
+    if (showPath !== null && hidePath !== null) {
+      el.hidden = true;
+      console.error(
+        `ElectricHtml: '${showAttribute}' and '${hideAttribute}' cannot be used together`,
+      );
+      return;
+    }
+
+    if (showPath !== null) {
+      el.hidden = !Boolean(get(data, showPath));
+    } else if (hidePath !== null) {
+      el.hidden = Boolean(get(data, hidePath));
+    }
+  }
+
+  function updateVisibilityBindings(data) {
+    const elements = new Set([
+      ...document.querySelectorAll("[eh-show]"),
+      ...document.querySelectorAll("[eh-hide]"),
+    ]);
+    for (const el of elements) {
+      updateVisibility(el, data, "eh-show", "eh-hide");
+    }
+  }
+
+  function updateListVisibility(row, rowData) {
+    const elements = new Set([
+      row,
+      ...row.querySelectorAll("[eh-li-show]"),
+      ...row.querySelectorAll("[eh-li-hide]"),
+    ]);
+    for (const el of elements) {
+      updateVisibility(el, rowData, "eh-li-show", "eh-li-hide");
+    }
+  }
+
   function attemptResolveList(maybeListEl, value) {
     if (Array.isArray(value)) {
       if (!maybeListEl.firstElementChild) {
@@ -248,6 +288,7 @@
       for (const rowData of value) {
         const row = template.cloneNode(true);
         row.style.display = "";
+        updateListVisibility(row, rowData);
 
         for (const rowDataEl of row.querySelectorAll("[eh-li]")) {
           const key = rowDataEl.getAttribute("eh-li");
@@ -263,6 +304,8 @@
   }
 
   function updateValues(data) {
+    updateVisibilityBindings(data);
+
     const dataEls = document.querySelectorAll(`[eh-data]`);
     for (const dataEl of dataEls) {
       const valueKey = dataEl.getAttribute("eh-data");
